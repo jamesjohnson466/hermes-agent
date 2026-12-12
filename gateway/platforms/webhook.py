@@ -73,6 +73,9 @@ _SIGNATURE_SCHEMES: dict[str, frozenset[str]] = {
     "github": frozenset({"github"}),
     "gitlab": frozenset({"gitlab", "standard"}),
     "linear": frozenset({"linear"}),
+    # PATCHED: Level.io X-Level-Signature recognised — sha256=<hex> HMAC of body only.
+    # Added for Level.io RMM webhook integration.
+    "level": frozenset({"level"}),
 }
 _UNPINNED_SIGNATURE_FAMILIES = frozenset().union(*_SIGNATURE_SCHEMES.values())
 _TEMPLATE_KEY_RE = re.compile(r"\{([a-zA-Z0-9_.]+)\}")
@@ -902,6 +905,9 @@ class WebhookAdapter(BasePlatformAdapter):
         # captured mixed V1+V2 request with its timestamp stripped cannot downgrade to body-only V1.
         present = {"standard": any(svix), "linear": _header("linear-signature"),
                    "github": headers.get("X-Hub-Signature-256", ""), "gitlab": headers.get("X-Gitlab-Token", ""),
+                   # PATCHED: Level.io X-Level-Signature recognised — sha256=<hex> HMAC of body only.
+                   # Added for Level.io RMM webhook integration.
+                   "level": headers.get("X-Level-Signature", ""),
                    "v2": headers.get("X-Webhook-Signature-V2", ""), "v1": headers.get("X-Webhook-Signature", "")}
         family = next((name for name, value in present.items() if value), None)
         route_name = request.match_info.get("route_name", "")
@@ -930,6 +936,10 @@ class WebhookAdapter(BasePlatformAdapter):
             return secrets_match(present["linear"], _hex_hmac(secret, body))
         if family == "github":
             return secrets_match(present["github"], "sha256=" + _hex_hmac(secret, body))
+        if family == "level":
+            # PATCHED: Level.io X-Level-Signature recognised — sha256=<hex> HMAC of body only.
+            # Added for Level.io RMM webhook integration.
+            return secrets_match(present["level"], "sha256=" + _hex_hmac(secret, body))
         if family == "gitlab":
             return secrets_match(present["gitlab"], secret)
         # Generic V2: hex HMAC-SHA256 of "<timestamp>.<body>", X-Webhook-Timestamp required. Presence of

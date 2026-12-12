@@ -20,7 +20,9 @@ from agent.conversation_compression import (
     compression_skipped_due_to_lock, context_compression_timed_out, conversation_history_after_compression,
 )
 from agent.conversation_compression_feasibility import ensure_compression_feasibility_checked
-from agent.turn_context import _review_fork_first_request_pending
+from agent.turn_context import (
+    _request_exceeds_configured_ceiling, _review_fork_first_request_pending,
+)
 from agent.turn_context_compaction import (
     _apply_grown_window, _blocked_compress_reason, _clear_overflow_warn, _refund_api_call,
     _reanchor, _reset_retry_state_after_compaction,
@@ -95,13 +97,23 @@ def run_preflight_compression(
     _compression_cooldown = getattr(
         compressor, "get_active_compression_failure_cooldown", lambda: None
     )()
+    # PATCHED: request_token_ceiling — hard per-request ceiling, independent of the trigger.
+    _ceiling_exceeded = _request_exceeds_configured_ceiling(agent, request_pressure_tokens)
+    if _ceiling_exceeded and (
+        v._preflight_compression_blocked or v.compression_attempts >= max_compression_attempts
+    ):
+        return _done("return", _exhausted_result())
+    if _ceiling_exceeded and _compression_cooldown:
+        return _done("return", _exhausted_result())
     if (
         _eligible
         and not _review_fork_first_request_pending(agent)
         and (not v._preflight_compression_blocked or provider_overflow_preflight)
         and (not defer_preflight(request_pressure_tokens) or provider_overflow_preflight)
         and not _compression_cooldown
-        and compressor.should_compress(request_pressure_tokens)
+        and (
+            compressor.should_compress(request_pressure_tokens) or _ceiling_exceeded
+        )
     ):
         # Managed local runtime: grow the context window before compressing (last
         # resort). Only for a llamacpp provider at the supervised base_url.

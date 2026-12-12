@@ -1349,6 +1349,12 @@ def _parse_compression_config(agent, _agent_cfg) -> CompressionSettings:
     threshold_tokens = cfg.get("threshold_tokens", cfg_get(DEFAULT_CONFIG, "compression", "threshold_tokens"))
     if threshold_tokens is not None:
         threshold_tokens = _positive_int(threshold_tokens)
+    # request_token_ceiling: hard send ceiling, independent from the compaction trigger.
+    request_token_ceiling = cfg.get(
+        "request_token_ceiling", cfg_get(DEFAULT_CONFIG, "compression", "request_token_ceiling")
+    )
+    if request_token_ceiling is not None:
+        request_token_ceiling = _positive_int(request_token_ceiling)
     # Non-system head messages to protect (system prompt is always protected); 0 is a
     # legitimate "system prompt + summary + tail".
     protect_first = max(0, int(cfg.get("protect_first_n", 3)))
@@ -1388,6 +1394,7 @@ def _parse_compression_config(agent, _agent_cfg) -> CompressionSettings:
             if isinstance(v, (int, float)) and not isinstance(v, bool)
         },
         threshold_tokens=threshold_tokens,
+        request_token_ceiling=request_token_ceiling,
         checkpoint_required=checkpoint_required,
         # In-place compaction: no session-id rotation. default=True MUST match DEFAULT_CONFIG
         # (a False default flipped agents into rotation mode when the key was omitted).
@@ -1832,6 +1839,7 @@ def _build_context_engine(agent, _agent_cfg, cs, _custom_providers, _effective_c
             _bind_session_state(session_db=context_engine_session_db(agent, session_db), session_id=agent.session_id,
                                 **context_engine_persistence(_bind_session_state, persistence))
     agent.compression_enabled = cs.enabled
+    agent.compression_request_token_ceiling = cs.request_token_ceiling
     agent.compression_in_place = cs.in_place
     _cc = agent.context_compressor
     # Micro-compaction has no pre-compress checkpoint hook; suppress it while the gate is

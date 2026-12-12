@@ -578,6 +578,11 @@ DEFAULT_CONFIG = {
         # lower of the ratio threshold and this count. Clamped to the model's context length.
         # Off by default: no single count suits windows from 64K to 1M+, so the ratio decides.
         "threshold_tokens": None,
+        # request_token_ceiling: optional hard ceiling for one provider request. When set,
+        # Hermes compresses at or above this pressure and never sends a request still at or
+        # above it after compaction. Provider-reported usage plus appended-message delta is
+        # preferred; the local estimate is the first-request fallback.
+        "request_token_ceiling": None,
         # "progress_notices": False,    # opt-in (#52995): when True, routine compression
         "target_ratio": 0.20,         # fraction of threshold to preserve as recent tail
         # tail_mode: "lean" = clamped 2.5%-of-window tail (10K floor / 25K cap) plus chunked

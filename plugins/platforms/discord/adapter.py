@@ -81,6 +81,41 @@ class _Snowflake:
         self.id = id
 
 
+def _coerce_discord_id(value, *, kind: str) -> int:
+    """Safely coerce a Discord snowflake-like id to int.
+
+    Defends against misconfigurations where a Discord bot token (or any
+    other non-numeric string) was placed in a slot that expects a snowflake
+    (channel id, message id, thread id). The historical bug that motivates
+    this helper: ``.env`` carried a base64-ish bot token in
+    ``DISCORD_HOME_CHANNEL`` instead of the channel id, and the adapter
+    crashed with a confusing ``invalid literal for int() with base 10``
+    during home-channel startup notifications. We now produce a clear error
+    that points the operator at the exact env var.
+    """
+    if value is None:
+        raise ValueError(f"discord {kind} is required but was None")
+    if isinstance(value, int):
+        return value
+    text = str(value).strip()
+    if not text:
+        raise ValueError(f"discord {kind} is required but was empty")
+    if not text.isdigit():
+        if "." in text and len(text) > 30:
+            raise ValueError(
+                f"discord {kind}='{text[:8]}...' is not a numeric "
+                "snowflake. This usually means a Discord bot token was "
+                "placed in an id field. Expected a 17-19 digit Discord "
+                "snowflake (e.g. 1543219217342529546); got what looks like "
+                "a token. Check the relevant *_ID / *_CHANNEL env var."
+            )
+        raise ValueError(
+            f"discord {kind}='{text}' is not a numeric snowflake. "
+            "Expected a 17-19 digit Discord id."
+        )
+    return int(text)
+
+
 VALID_THREAD_AUTO_ARCHIVE_MINUTES = {60, 1440, 4320, 10080}
 _DISCORD_COMMAND_SYNC_POLICIES = {"safe", "bulk", "off"}
 _DISCORD_COMMAND_SYNC_STATE_SUBDIR = "gateway"
@@ -2993,7 +3028,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         """ids-built reply reference — no fetch_message round trip. fail_if_not_exists=False
         keeps sends to deleted targets degrading to the send-side 10008 retry."""
         return discord.MessageReference(
-            message_id=int(message_id), channel_id=getattr(channel, "id", None),
+            message_id=_coerce_discord_id(message_id, kind="message_id"), channel_id=getattr(channel, "id", None),
             guild_id=getattr(getattr(channel, "guild", None), "id", None), fail_if_not_exists=False,
         )
 
@@ -3201,7 +3236,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             return SendResult(success=False, error="Not connected")
         try:
             channel = await self._resolve_channel(chat_id)
-            msg = channel.get_partial_message(int(message_id))
+            msg = channel.get_partial_message(_coerce_discord_id(message_id, kind="message_id"))
             formatted = self.format_message(content)
             _preview_key = (str(chat_id), str(message_id))
             _saturated_preview = False

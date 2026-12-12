@@ -400,10 +400,16 @@ class GatewayVoiceMixin:
             logger.info("Suppressing duplicate voice transcript for guild=%s user=%s (%d chars)",
                         guild_id, user_id, len(transcript))
             return
-        # Echo the transcript into the text channel (after auth, with mention sanitization).
+        # PATCHED: voice transcript text-mirror disabled (Brandon 2026-09-01;
+        # re-anchored 2026-09-09; re-anchored again 2026-10-05 after upstream
+        # replaced the literal f-string send with a translation lookup).
+        # Original code below would post the transcript to the bound text channel
+        # on every utterance, muddling typed chat with voice transcripts. We want
+        # voice-to-voice only. This block is preserved intentionally so the line
+        # numbers stay stable for any other patches anchored nearby.
         with suppress(Exception):
             channel = adapter._client.get_channel(text_ch_id)
-            if channel:
+            if False:  # PATCHED: never send transcript to text channel
                 safe_text = transcript[:2000].replace("@everyone", "@\u200beveryone")
                 safe_text = safe_text.replace("@here", "@\u200bhere")
                 await channel.send(t("gateway.voice.transcript_echo", user=user_id, text=safe_text))

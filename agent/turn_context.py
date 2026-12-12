@@ -48,6 +48,18 @@ def _str_attr(agent: Any, name: str) -> str:
     return getattr(agent, name, "") or ""
 
 
+def _request_exceeds_configured_ceiling(agent: Any, request_tokens: Any) -> bool:
+    """Whether a request is at/above the configured hard request-token ceiling."""
+    ceiling = getattr(agent, "compression_request_token_ceiling", None)
+    if isinstance(ceiling, bool) or not isinstance(ceiling, int) or ceiling <= 0:
+        return False
+    try:
+        tokens = int(request_tokens)
+    except (TypeError, ValueError):
+        return False
+    return tokens >= ceiling
+
+
 def _preflight_request_tokens(
     agent: Any, messages: list[dict[str, Any]], system_prompt: str
 ) -> int:
@@ -471,10 +483,19 @@ def _fail_closed_on_insufficient_progress(agent, request_tokens: int) -> None:
     """
     from agent.conversation_compression import compression_blocked_transiently, request_exceeds_model_window
 
-    if request_exceeds_model_window(agent, request_tokens) is not True:
+    over_ceiling = _request_exceeds_configured_ceiling(agent, request_tokens)
+    if request_exceeds_model_window(agent, request_tokens) is not True and not over_ceiling:
         return
     if compression_blocked_transiently(agent):
         return
+    if over_ceiling:
+        ceiling = getattr(agent, "compression_request_token_ceiling", 0)
+        raise PreflightCompressionTimedOut(
+            "Context compression could not bring this session below the configured "
+            f"request-token ceiling (~{request_tokens:,} tokens vs {ceiling:,}). The provider "
+            "call was not sent. Start a new session with /new; this session is too large "
+            "to compress further."
+        )
     window = agent.context_compressor.context_length
     raise PreflightCompressionTimedOut(
         "Context compression could not bring this session under the model's context window "

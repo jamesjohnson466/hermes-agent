@@ -359,6 +359,12 @@ def _preflight_compression(
         )
     else:
         _should_compress_now = _compressor.should_compress(_preflight_tokens)
+        # PATCHED: request_token_ceiling — compress at/above the hard ceiling even when the
+        # ratio trigger says no.
+        if not _should_compress_now and _tc._request_exceeds_configured_ceiling(
+            agent, _preflight_tokens
+        ):
+            _should_compress_now = True
         if not _should_compress_now:
             _compress_block_reason = _blocked_compress_reason(_compressor, _preflight_tokens)
     if _should_compress_now:
@@ -481,6 +487,10 @@ def _run_preflight_passes(
             # Sub-5% progress on a request still above the window: no further pass will get under it.
             _tc._fail_closed_on_insufficient_progress(agent, _preflight_tokens)
             break
+
+    # PATCHED: request_token_ceiling — never send a request still at/above the hard ceiling.
+    if _tc._request_exceeds_configured_ceiling(agent, _preflight_tokens):
+        _tc._fail_closed_on_insufficient_progress(agent, _preflight_tokens)
 
 
 def _engine_preflight_maintenance(
